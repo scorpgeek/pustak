@@ -26,7 +26,31 @@ async function aiWeb(prompt, max = 1600) {
   const sources = (((c.groundingMetadata || {}).groundingChunks) || []).map(g => g.web).filter(Boolean).slice(0, 6);
   return { text, sources };
 }
-const parseJSON = t => JSON.parse(String(t).replace(/```(json)?/g, '').replace(/^[^{[]*/, '').replace(/[^}\]]*$/, ''));
+// AI replies are sometimes almost-JSON: code fences, trailing commas, smart quotes, "hours": 6-8, unescaped quotes in titles. Repair before giving up.
+function parseJSON(t) {
+  let x = String(t).replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(json)?/gi, '').replace(/^[^{[]*/, '').replace(/[^}\]]*$/, '');
+  try { return JSON.parse(x); } catch { }
+  x = x.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+    .replace(/,\s*([}\]])/g, '$1')                                   // trailing commas
+    .replace(/\/\/[^\n"]*$/gm, '')                                    // // comments
+    .replace(/:\s*(~|about |approx\.? )?(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\d+(?:\.\d+)?(\s*(?:h|hrs?|hours?))?/gi, ': $2') // "hours": 6-8 → 6
+    .replace(/:\s*~?(\d+(?:\.\d+)?)\s*(h|hrs?|hours?)\b/gi, ': $1')     // "hours": 7h → 7
+    .replace(/:\s*(number|null|undefined|NaN)\s*([,}])/g, ': 0$2');
+  try { return JSON.parse(x); } catch { }
+  // escape stray quotes inside string values: a quote that isn't followed by , : } ] is part of the text
+  let out = '', inStr = false;
+  for (let i = 0; i < x.length; i++) {
+    const ch = x[i];
+    if (ch === '\\' && inStr) { out += ch + (x[++i] || ''); continue; }
+    if (ch === '"') {
+      if (!inStr) { inStr = true; out += ch; continue; }
+      const rest = x.slice(i + 1).trimStart(); if (!rest || /^[,:}\]]/.test(rest)) { inStr = false; out += ch; } else out += '\\"';
+      continue;
+    }
+    out += inStr && ch === '\n' ? '\\n' : ch;
+  }
+  return JSON.parse(out);
+}
 async function cached(key, ttlH, fn) {
   const c = S.ai[key]; if (c && Date.now() - c.t < ttlH * 3600000) return c.x;
   const x = await fn(); S.ai[key] = { x, t: Date.now() }; saveState(); return x;
@@ -184,7 +208,7 @@ const CHALLENGES = [
 async function bookOfDay(ai) {
   if (window.PUSTAK_DEMO) return ai ? DEMO_D.botd : DEMO_F.botd;
   return cached('disc:botd:' + today() + AK(ai), 30, () => viaAI(ai, async () => parseJSON(await aiCall(`Today is ${today()}. Pick ONE remarkable book as "book of the day" for a curious reader whose favourites are ${tasteLine()}. Rotate widely across eras, countries and genres (seed ${dseed()}). Not any of: ${avoidLine()}.
-Return ONLY JSON: {"title":"","author":"","year":"","genre":"","hook":"2 vivid sentences about what it's about, no spoilers","special":"why it is remarkable, 1 sentence","praised":["2 things critics/readers praise"],"criticised":["1-2 common criticisms"],"hours":number,"format":"ebook|audiobook|both","readIf":"read it if you like ..."}`, { system: 'Return valid JSON only.', max: 900 })), freeBotd));
+Return ONLY JSON: {"title":"","author":"","year":"","genre":"","hook":"2 vivid sentences about what it's about, no spoilers","special":"why it is remarkable, 1 sentence","praised":["2 things critics/readers praise"],"criticised":["1-2 common criticisms"],"hours":6,"format":"ebook|audiobook|both","readIf":"read it if you like ..."}`, { system: 'Return valid JSON only.', max: 900 })), freeBotd));
 }
 async function freeBotd() {
   const seed = dseed('botd'); const g = GENRES[seed % GENRES.length];
@@ -205,13 +229,13 @@ async function wildcard(kind, ai) {
   const gi = Math.floor(Math.random() * GENRES.length); const g = GENRES[gi][0];
   const ask = kind === 'opposite' ? `My favourite books are ${tasteLine()}. Recommend ONE great book that is the complete OPPOSITE of my taste (different genre, tone and worldview) but that someone like me could still love.`
     : `Recommend ONE wonderful, surprising book from the genre "${g}", ideally from a country or era I may not know. My usual books are ${tasteLine()}; pick something totally different from them.`;
-  return viaAI(ai, async () => parseJSON(await aiCall(`${ask} Not any of: ${avoidLine()}. Return ONLY JSON {"title":"","author":"","genre":"","why":"2 sentences: what it is and why it might surprise me","hours":number}`, { system: 'Return valid JSON only.', max: 500 })),
+  return viaAI(ai, async () => parseJSON(await aiCall(`${ask} Not any of: ${avoidLine()}. Return ONLY JSON {"title":"","author":"","genre":"","why":"2 sentences: what it is and why it might surprise me","hours":6}`, { system: 'Return valid JSON only.', max: 500 })),
     async () => { const w = await freePick(GENRES[gi][2]); return { title: w.title, author: w.author, cover: w.cover, genre: `from the ${GENRES[gi][0].toLowerCase()} shelf` + (w.year ? ' · ' + w.year : ''), why: w.desc }; });
 }
 async function blindDate(ai) {
   if (window.PUSTAK_DEMO) return !ai ? DEMO_F.blind : DEMO_D.blind[Math.floor(Math.random() * DEMO_D.blind.length)];
   return viaAI(ai, async () => parseJSON(await aiCall(`Create a "blind date with a book" for a reader who likes ${tasteLine()}. Pick a beloved but not obvious book (not any of: ${avoidLine()}), seed ${Math.random().toString(36).slice(2, 7)}.
-Return ONLY JSON {"vibes":["3 single evocative words"],"teaser":"2 mysterious sentences that hint at the story without naming people or places","title":"","author":"","genre":"","why":"1 sentence why it suits me","hours":number}`, { system: 'Return valid JSON only.', max: 500 })),
+Return ONLY JSON {"vibes":["3 single evocative words"],"teaser":"2 mysterious sentences that hint at the story without naming people or places","title":"","author":"","genre":"","why":"1 sentence why it suits me","hours":6}`, { system: 'Return valid JSON only.', max: 500 })),
     async () => {
       const gi = Math.floor(Math.random() * GENRES.length); const w = await freePick(GENRES[gi][2], 100);
       return { vibes: vibesOf(w.subjects, GENRES[gi][0]), teaser: mask(cleanDesc(w.desc, 260), w.title, w.author), title: w.title, author: w.author, cover: w.cover, genre: `from the ${GENRES[gi][0].toLowerCase()} shelf`, why: w.year ? `First published ${w.year}.` : '' };

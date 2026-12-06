@@ -30,7 +30,7 @@ async function aiCall(prompt, { system = '', max = 1200 } = {}) {
   if (!CFG.aiKey && !CFG.groqKey) throw new Error('Add an AI API key in Settings → AI');
   if (CFG.aiProvider === 'gemini' && CFG.aiKey) {
     try {
-      const j = await gemini({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6 } });
+      const j = await gemini({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6, ...(/JSON/.test(system) ? { responseMimeType: 'application/json' } : {}) } });
       const t = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(p => p.text || '').join('');
       if (!t) throw new Error('Empty reply' + (j.candidates && j.candidates[0] ? ' (' + j.candidates[0].finishReason + ')' : ''));
       return t;
@@ -50,7 +50,7 @@ async function chatCall(prompt, system, max, base, key, model) {
   for (const m of models) {
     const r = await fetch(base + '/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
+      body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, ...(/JSON/.test(system) && !/compound/.test(m) ? { response_format: { type: 'json_object' } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
     });
     const j = await r.json().catch(() => ({})); const msg = (j.error && (j.error.message || j.error)) || String(r.status);
     if (r.ok) return (j.choices[0].message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
@@ -191,8 +191,8 @@ async function runReaderAI(a, b) {
     sheet(`<h3>📸 Quotable lines</h3><div id="aiOut"><div class="ai-out"><span class="spin"></span> Finding the best lines…</div></div>`);
     try {
       const c = await ch();
-      const raw = await aiCall(`From this section of ${bookLine(b)}:\n\n${c.text.slice(0, 50000)}\n\nPick the 6 most quotable, shareable lines for Instagram. Copy them EXACTLY from the text (each under 40 words). Return only a JSON array of strings.`, { system: 'Return only valid JSON.', max: 900 });
-      const arr = JSON.parse(raw.replace(/^[^[]*/, '').replace(/[^\]]*$/, ''));
+      const raw = await aiCall(`From this section of ${bookLine(b)}:\n\n${c.text.slice(0, 50000)}\n\nPick the 6 most quotable, shareable lines for Instagram. Copy them EXACTLY from the text (each under 40 words). Return only JSON in this shape: {"quotes":["line 1","line 2"]}`, { system: 'Return only valid JSON.', max: 900 });
+      const pj = parseJSON(raw); const arr = Array.isArray(pj) ? pj : (pj.quotes || Object.values(pj).find(Array.isArray) || []);
       const m = meta(b);
       $('#aiOut').innerHTML = arr.map((q, i) => `<div class="hl"><q>${esc(q)}</q><div class="acts"><button class="btn sm pri" data-q="${i}">📸 Make post</button><button class="btn sm" data-s="${i}">★ Save</button></div></div>`).join('');
       $$('[data-q]').forEach(x => x.onclick = () => openCardMaker({ text: arr[+x.dataset.q], title: m.title, author: m.author, bookId: b.id }));

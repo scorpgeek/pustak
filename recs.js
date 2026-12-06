@@ -112,9 +112,9 @@ async function aiRecs(force) {
  {"title":"Quick wins","note":"under 5 hours","items":[...3]},
  {"title":"Hidden gems","items":[...3]},
  {"title":"In Hindi / by Indian authors","items":[...3]}]}
-Each item: {"title":"","author":"","why":"one specific sentence linking it to MY books or highlights","format":"audiobook|ebook|both","hours":number}.${RECS.mood ? ' Make every section fit the mood.' : ''}`;
+Each item: {"title":"","author":"","why":"one specific sentence linking it to MY books or highlights","format":"audiobook|ebook|both","hours":6}.${RECS.mood ? ' Make every section fit the mood.' : ''}`;
   const raw = await aiCall(prompt, { system: 'You are a book recommendation expert. Return only valid JSON, no markdown.', max: 2200 });
-  const j = JSON.parse(raw.replace(/^[^{]*/, '').replace(/[^}]*$/, ''));
+  const j = parseJSON(raw);
   j.sections = (j.sections || []).map(s => Object.assign(s, { items: dedupe(s.items || []) })).filter(s => s.items.length);
   S.ai[key] = { x: j, t: Date.now() }; saveState(); return j;
 }
