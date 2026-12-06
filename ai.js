@@ -44,8 +44,26 @@ async function aiCall(prompt, { system = '', max = 1200 } = {}) {
 // OpenAI-style chat (Groq, OpenRouter, OpenAI…)
 const GROQ_BASE = 'https://api.groq.com/openai/v1', GROQ_MODEL = 'llama-3.3-70b-versatile';
 const GROQ_FALLBACKS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+// Groq retires models now and then, so ask it which chat models this key can use and rank them
+const GROQ_SKIP = /whisper|tts|guard|orpheus|playai|compound|distil|transcri|speech|audio|vision-only|embed/i;
+const GROQ_RANK = [/gpt-oss-120b/, /llama-4-maverick/, /kimi/, /qwen/, /llama-3\.3-70b/, /deepseek/, /llama-4/, /gpt-oss-20b/, /gemma/, /llama/];
+let GROQ_LIST = null;
+async function groqModels(key, fresh) {
+  if (GROQ_LIST && !fresh) return GROQ_LIST;
+  const c = CFG.groqList; if (!fresh && c && Date.now() - c.t < 86400000 && c.ids.length) return GROQ_LIST = c.ids;
+  try {
+    const r = await fetch(GROQ_BASE + '/models', { headers: { Authorization: 'Bearer ' + key } }); if (!r.ok) return GROQ_FALLBACKS;
+    const ids = ((await r.json()).data || []).filter(m => m.active !== false && !GROQ_SKIP.test(m.id)).map(m => m.id);
+    const score = id => { const i = GROQ_RANK.findIndex(re => re.test(id)); return i < 0 ? 99 : i; };
+    ids.sort((a, b) => score(a) - score(b));
+    if (ids.length) { CFG.groqList = { t: Date.now(), ids }; saveCfg(); }
+    return GROQ_LIST = ids.length ? ids : GROQ_FALLBACKS;
+  } catch { return GROQ_FALLBACKS; }
+}
+window.groqModels = groqModels;
 async function chatCall(prompt, system, max, base, key, model) {
-  const models = base === GROQ_BASE ? [...new Set([model, ...GROQ_FALLBACKS])] : [model];
+  let models = [model];
+  if (base === GROQ_BASE) { const live = await groqModels(key); models = [...new Set([...(live.includes(model) ? [model] : []), ...live])].slice(0, 5); }
   let last, strict = /JSON/.test(system);
   for (let k = 0; k < models.length; k++) {
     const m = models[k];
@@ -66,7 +84,7 @@ async function chatCall(prompt, system, max, base, key, model) {
       last = txt ? 'The AI reply was cut off' : 'The AI sent an empty reply'; max = Math.min(max * 2, 4000); continue; // try again with more room / the next model
     }
     last = msg;
-    if ((r.status === 404 || r.status === 400) && /model/i.test(msg)) continue;
+    if ((r.status === 404 || r.status === 400) && /model/i.test(msg)) { if (base === GROQ_BASE) { CFG.groqList = null; GROQ_LIST = null; } continue; }
     if (r.status === 401) throw new Error('The AI key was not accepted. Check it in Settings → AI');
     if (r.status === 429) throw new Error('The free AI limit is used up for now. Try again in a little while');
     throw new Error(msg);

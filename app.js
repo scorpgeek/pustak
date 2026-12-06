@@ -650,7 +650,7 @@ function renderStats() {
   bindTiles(el);
 }
 
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 /* ---------- settings view ---------- */
 function renderSettings() {
   const el = $('#v-settings');
@@ -694,6 +694,7 @@ function renderSettings() {
     $('#sBaseW').classList.toggle('hide', v !== 'openai'); $('#sBackW').classList.toggle('hide', v !== 'gemini');
     $('#sAimL').innerHTML = MODELS[v].map(m => `<option value="${m}">`).join(''); $('#sAim').placeholder = MODELS[v][0] || 'model name';
     if (fresh) { $('#sAim').value = MODELS[v][0] || ''; if (v === 'groq' && !$('#sAik').value && CFG.groqKey) $('#sAik').value = CFG.groqKey; }
+    if (v === 'groq') { const k = $('#sAik').value.trim() || CFG.groqKey; if (k && k.startsWith('gsk')) groqModels(k, true).then(ids => { if (!ids.length) return; $('#sAimL').innerHTML = ids.map(m => `<option value="${m}">`).join(''); if (fresh || !ids.includes($('#sAim').value)) $('#sAim').value = ids[0]; }); }
   };
   $('#sAip').value = CFG.aiProvider; aiUI(CFG.aiProvider);
   $('#sAip').onchange = e => aiUI(e.target.value, true);
@@ -711,7 +712,7 @@ function renderSettings() {
   $('#sLocal').onclick = pickLocal; $('#sImpB').onclick = addBooksSheet; $('#sImpK').onclick = pickClippings;
   $$('[data-sb]', el).forEach(b => b.onclick = () => { CFG.skipB = +b.dataset.sb; saveCfg(); renderSettings(); P.updSkip(); });
   $$('[data-sf]', el).forEach(b => b.onclick = () => { CFG.skipF = +b.dataset.sf; saveCfg(); renderSettings(); P.updSkip(); });
-  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAip').value === 'gemini' ? geminiModel($('#sAim').value) : $('#sAim').value.trim(); $('#sAim').value = CFG.aiModel; delete CFG.aiModelOk; CFG.aiBase = $('#sAip').value === 'groq' ? GROQ_BASE : $('#sAib').value.trim().replace(/\/$/, ''); CFG.groqKey = $('#sGrk').value.trim(); if (CFG.aiProvider === 'groq' && !CFG.aiModel) CFG.aiModel = GROQ_MODEL; CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
+  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAip').value === 'gemini' ? geminiModel($('#sAim').value) : $('#sAim').value.trim(); $('#sAim').value = CFG.aiModel; delete CFG.aiModelOk; CFG.aiBase = $('#sAip').value === 'groq' ? GROQ_BASE : $('#sAib').value.trim().replace(/\/$/, ''); CFG.groqKey = $('#sGrk').value.trim(); if (CFG.aiProvider === 'groq' && !CFG.aiModel) CFG.aiModel = GROQ_MODEL; CFG.groqList = null; CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
   $('#sAiTest').onclick = async () => { $('#sAiSave').click(); try { const r = await aiCall('Reply with exactly: Pustak AI is working ✓', { max: 30 }); toast(r.trim().slice(0, 80)); } catch (e) { toast('AI error: ' + e.message, { ms: 6000 }); } };
   $('#sHandle').onchange = e => { CFG.handle = e.target.value.trim(); saveCfg(); };
   $('#sExp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = `pustak-backup-${dayKey()}.json`; a.click(); };
