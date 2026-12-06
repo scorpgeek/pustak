@@ -650,11 +650,12 @@ function renderStats() {
   bindTiles(el);
 }
 
+const APP_VERSION = 18;
 /* ---------- settings view ---------- */
 function renderSettings() {
   const el = $('#v-settings');
   const origin = location.origin + location.pathname.replace(/[^/]*$/, '');
-  el.innerHTML = `<h2>Google Drive</h2><div class="card">
+  el.innerHTML = `<div class="small muted" style="text-align:right;margin-top:6px">Pustak version ${APP_VERSION}</div><h2>Google Drive</h2><div class="card">
     <label class="f" style="margin-top:0">Google OAuth Client ID</label>
     <input id="sCid" placeholder="xxxxxxxx.apps.googleusercontent.com" value="${esc(CFG.clientId)}">
     <p class="small muted">One-time setup, see the SETUP guide. Add <b>${esc(location.origin)}</b> as an "Authorised JavaScript origin".</p>

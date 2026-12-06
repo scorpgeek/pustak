@@ -5,7 +5,7 @@
       (with seeking via Range requests).
    3. Serves books saved for offline from the "pustak-books" cache. */
 
-const SHELL = 'pustak-shell-v17';
+const SHELL = 'pustak-shell-v18';
 const BOOKS = 'pustak-books';
 const SHELL_FILES = [
   './', './index.html', './app.js', './reader.js', './moon.js', './ai.js', './dict.js', './import.js', './cover.js', './keys.js', './recs.js', './find.js', './discover.js', './challenges.js', './dict/index.json', './manifest.webmanifest',
@@ -16,7 +16,7 @@ const SHELL_FILES = [
 let TOKEN = null;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
@@ -58,7 +58,7 @@ self.addEventListener('fetch', e => {
   // app shell: network first (so updates arrive), cache fallback
   e.respondWith((async () => {
     try {
-      const r = await fetch(e.request);
+      const r = await fetch(e.request, { cache: 'no-cache' }); // skip the browser's 10-minute cache so fixes show up straight away
       if (r.ok) { const c = await caches.open(SHELL); c.put(e.request, r.clone()); }
       return r;
     } catch {
