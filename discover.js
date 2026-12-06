@@ -19,7 +19,7 @@ const dseed = (s = '') => hash(today() + s);
 async function aiWeb(prompt, max = 1600) {
   if (window.PUSTAK_DEMO) throw new Error('demo');
   if (!CFG.aiKey && !CFG.groqKey) throw new Error('Add a free AI key in Settings → AI for live picks');
-  const fromKnowledge = async () => { const q = prompt + '\n(No web search is available: answer from your own knowledge, prefer books from the last two years you know about, and keep the JSON format.)'; return { text: CFG.aiProvider === 'gemini' && CFG.groqKey ? await chatCall(q, '', max, GROQ_BASE, CFG.groqKey, CFG.groqModel || GROQ_MODEL) : await aiCall(q, { max }), sources: [{ uri: 'https://console.groq.com', title: 'From AI knowledge, no live search: may miss very recent news' }] }; };
+  const fromKnowledge = async () => { const q = prompt + '\n(No web search is available: answer from your own knowledge, prefer books from the last two years you know about, and keep the JSON format.)'; return { text: CFG.aiProvider === 'gemini' && CFG.groqKey ? await chatCall(q, 'Return valid JSON only.', max, GROQ_BASE, CFG.groqKey, CFG.groqModel || GROQ_MODEL) : await aiCall(q, { max, system: 'Return valid JSON only.' }), sources: [{ uri: 'https://console.groq.com', title: 'From AI knowledge, no live search: may miss very recent news' }] }; };
   if (CFG.aiProvider !== 'gemini' || !CFG.aiKey) return fromKnowledge();
   let j; try { j = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.7 } }); } catch (e) { if (CFG.groqKey) return fromKnowledge(); throw e; }
   const c = (j.candidates || [])[0] || {}; const text = ((c.content || {}).parts || []).map(p => p.text || '').join('');
@@ -49,7 +49,18 @@ function parseJSON(t) {
     }
     out += inStr && ch === '\n' ? '\\n' : ch;
   }
-  return JSON.parse(out);
+  try { return JSON.parse(out); } catch (e) { const c = closeCut(out); if (c !== undefined) return c; throw new Error(String(t).trim() ? 'The AI reply was cut off or not in the expected format. Tap "Try again"' : 'The AI sent an empty reply. Tap "Try again"'); }
+}
+// a reply cut off mid-way: keep everything up to the last complete item and close the brackets
+function closeCut(x) {
+  const st = [], cuts = []; let inStr = false;
+  for (let i = 0; i < x.length; i++) {
+    const ch = x[i];
+    if (inStr) { if (ch === '\\') i++; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true; else if (ch === '{' || ch === '[') st.push(ch); else if (ch === '}' || ch === ']') { st.pop(); cuts.push([i + 1, st.slice()]); } else if (ch === ',') cuts.push([i, st.slice()]);
+  }
+  const close = s2 => s2.slice().reverse().map(c => c === '{' ? '}' : ']').join('');
+  for (const [pos, s2] of cuts.reverse()) { try { const v = JSON.parse(x.slice(0, pos).replace(/,\s*$/, '') + close(s2)); if (v && typeof v === 'object') return v; } catch { } }
 }
 async function cached(key, ttlH, fn) {
   const c = S.ai[key]; if (c && Date.now() - c.t < ttlH * 3600000) return c.x;
@@ -334,7 +345,7 @@ function bindDisc(root) {
 function aiNeeded(what) { return vibeCard('', `<div class="small">🤖 ${what} needs a free Gemini key. <button class="btn sm" onclick="go('settings')">Add key</button></div>`); }
 function aiHead(t) { return `<div class="small" style="margin:14px 0 6px;color:var(--ac2);font-weight:600">🤖 ${t} <span class="muted" style="font-weight:400">· AI</span></div>`; }
 function aiSlot(id) { return `<div id="${id}"></div>`; }
-function aiFill(id, title, p, draw) { const el = $('#' + id); if (!el) return; if (!CFG.aiKey && !CFG.groqKey && !window.PUSTAK_DEMO) { if (p) p.catch(() => { }); el.innerHTML = aiHead(title) + aiNeeded(title); return; } el.innerHTML = aiHead(title) + vibeCard('', '<span class="spin"></span>'); p.then(x => fill(id, aiHead(title) + draw(x))).catch(e => fill(id, aiHead(title) + vibeCard('', `<div class="small">⚠ ${esc(e.message)}</div>`))); }
+function aiFill(id, title, p, draw) { const el = $('#' + id); if (!el) return; if (!CFG.aiKey && !CFG.groqKey && !window.PUSTAK_DEMO) { if (p) p.catch(() => { }); el.innerHTML = aiHead(title) + aiNeeded(title); return; } el.innerHTML = aiHead(title) + vibeCard('', '<span class="spin"></span>'); p.then(x => fill(id, aiHead(title) + draw(x))).catch(e => fill(id, aiHead(title) + vibeCard('', `<div class="small">⚠ ${esc(e.message)} <a href="#" onclick="event.preventDefault();renderDiscover()">Try again</a></div>`))); }
 function failCard(title, e) { return (title ? `<h3 style="margin-top:24px">${title}</h3>` : '') + vibeCard('', `<div class="small">⚠ ${esc(e && e.message || 'Could not load right now')}. <a href="#" onclick="event.preventDefault();renderDiscover()">Try again</a></div>`); }
 function coverBox(b, w) { return `<div class="cover" style="width:${w}px;flex:none" data-ct="${esc(b.title)}" data-ca="${esc(b.author || '')}">${b.cover ? `<img src="${esc(b.cover)}" alt="" onerror="this.remove()" style="position:absolute;inset:0;z-index:1">` : ''}${botdCover(b)}</div>`; }
 function said(rc) { return rc ? `<div class="said"><div class="small muted">🧐 What critics said</div><div style="font-size:13.5px;line-height:1.5;margin-top:4px">${esc(rc.text)}</div><a class="small" href="${esc(rc.url)}" target="_blank" rel="noopener">Read the full reception on Wikipedia ↗</a></div>` : ''; }

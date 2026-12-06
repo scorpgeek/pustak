@@ -53,7 +53,12 @@ async function chatCall(prompt, system, max, base, key, model) {
       body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, ...(/JSON/.test(system) && !/compound/.test(m) ? { response_format: { type: 'json_object' } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
     });
     const j = await r.json().catch(() => ({})); const msg = (j.error && (j.error.message || j.error)) || String(r.status);
-    if (r.ok) return (j.choices[0].message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (r.ok) {
+      const ch = (j.choices || [])[0] || {}; const txt = ((ch.message || {}).content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (txt && ch.finish_reason !== 'length') return txt;
+      if (txt && m === models[models.length - 1]) return txt;
+      last = txt ? 'The AI reply was cut off' : 'The AI sent an empty reply'; max = Math.min(max * 2, 4000); continue; // try again with more room / the next model
+    }
     last = msg;
     if ((r.status === 404 || r.status === 400) && /model/i.test(msg)) continue;
     if (r.status === 401) throw new Error('The AI key was not accepted. Check it in Settings → AI');
