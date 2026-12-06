@@ -5,7 +5,7 @@
       (with seeking via Range requests).
    3. Serves books saved for offline from the "pustak-books" cache. */
 
-const SHELL = 'pustak-shell-v12';
+const SHELL = 'pustak-shell-v13';
 const BOOKS = 'pustak-books';
 const SHELL_FILES = [
   './', './index.html', './app.js', './reader.js', './moon.js', './ai.js', './dict.js', './import.js', './cover.js', './keys.js', './recs.js', './find.js', './discover.js', './challenges.js', './dict/index.json', './manifest.webmanifest',

@@ -2,14 +2,34 @@
 'use strict';
 
 /* ---------- AI call ---------- */
+// Gemini model names look like "gemini-2.5-flash". Tidy what was typed in Settings ("Gemini 2.5 Flash", "models/gemini-2.5-flash", stray spaces).
+const GEMINI_DEFAULT = 'gemini-2.5-flash';
+const GEMINI_FALLBACKS = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'];
+function geminiModel(m) {
+  const x = String(m || '').trim().toLowerCase().replace(/^.*models\//, '').replace(/\s+/g, '-').replace(/[^a-z0-9.\-]/g, '');
+  return /^gemini-[a-z0-9.\-]+$/.test(x) ? x : GEMINI_DEFAULT;
+}
+// one place for every Gemini request: tidies the model name, retries with a working model if Google rejects the name, and explains billing errors in plain words
+async function gemini(body, model) {
+  const tried = [];
+  for (const m of [...new Set([model || CFG.aiModelOk || geminiModel(CFG.aiModel), geminiModel(CFG.aiModel), ...GEMINI_FALLBACKS])]) {
+    tried.push(m);
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CFG.aiKey }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); const msg = (j.error && j.error.message) || String(r.status);
+    if (r.ok) { if (CFG.aiModelOk !== m) { CFG.aiModelOk = m; saveCfg(); } return j; }
+    if ((r.status === 404 || r.status === 400) && /model|not found|not supported|name format/i.test(msg)) continue; // try the next model
+    if (/prepayment credits|billing|402/i.test(msg) || r.status === 402) throw new Error('Your Gemini credits have run out. Top up in AI Studio, or use a free key from a project without billing (Settings → AI). The free sections still work');
+    if (r.status === 429) throw new Error('Gemini\'s free limit is used up for now. Try again later, or tomorrow');
+    if (r.status === 401 || r.status === 403 || /API key/i.test(msg)) throw new Error('Gemini didn\'t accept the API key. Check it in Settings → AI');
+    throw new Error(msg);
+  }
+  throw new Error(`None of these Gemini models worked with your key: ${tried.join(', ')}. Check the Model box in Settings → AI`);
+}
+window.gemini = gemini; window.geminiModel = geminiModel;
 async function aiCall(prompt, { system = '', max = 1200 } = {}) {
   if (!CFG.aiKey) throw new Error('Add an AI API key in Settings → AI');
   if (CFG.aiProvider === 'gemini') {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(CFG.aiModel || 'gemini-2.5-flash')}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CFG.aiKey },
-      body: JSON.stringify({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6 } })
-    });
-    const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    const j = await gemini({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6 } });
     const t = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(p => p.text || '').join('');
     if (!t) throw new Error('Empty reply' + (j.candidates && j.candidates[0] ? ' (' + j.candidates[0].finishReason + ')' : ''));
     return t;

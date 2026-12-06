@@ -678,7 +678,7 @@ function renderSettings() {
     <label class="f" style="margin-top:0">Provider</label>
     <select id="sAip"><option value="gemini">Google Gemini (free tier available)</option><option value="openai">OpenAI-compatible (Groq, OpenRouter, OpenAI…)</option></select>
     <label class="f">API key <span class="muted">(stays on this device)</span></label><input id="sAik" type="password" value="${esc(CFG.aiKey)}" placeholder="Paste key">
-    <label class="f">Model</label><input id="sAim" value="${esc(CFG.aiModel)}">
+    <label class="f">Model <span class="muted">(Gemini: leave as gemini-2.5-flash, or pick one)</span></label><input id="sAim" list="sAimL" value="${esc(CFG.aiModel)}" placeholder="gemini-2.5-flash"><datalist id="sAimL"><option value="gemini-2.5-flash"><option value="gemini-2.5-flash-lite"><option value="gemini-3.5-flash"><option value="gemini-3.5-flash-lite"></datalist>
     <div id="sBaseW"><label class="f">Base URL</label><input id="sAib" value="${esc(CFG.aiBase)}" placeholder="https://api.groq.com/openai/v1"></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><button class="btn" id="sAiTest">Test</button></div>
     <label class="f">New York Times Books API key <span class="muted">(optional, free at developer.nytimes.com; shows NYT bestseller lists in Discover)</span></label><input id="sNyt" type="password" value="${esc(CFG.nytKey || '')}" placeholder="Paste key">
@@ -703,7 +703,7 @@ function renderSettings() {
   $('#sLocal').onclick = pickLocal; $('#sImpB').onclick = addBooksSheet; $('#sImpK').onclick = pickClippings;
   $$('[data-sb]', el).forEach(b => b.onclick = () => { CFG.skipB = +b.dataset.sb; saveCfg(); renderSettings(); P.updSkip(); });
   $$('[data-sf]', el).forEach(b => b.onclick = () => { CFG.skipF = +b.dataset.sf; saveCfg(); renderSettings(); P.updSkip(); });
-  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAim').value.trim(); CFG.aiBase = $('#sAib').value.trim().replace(/\/$/, ''); CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
+  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAip').value === 'gemini' ? geminiModel($('#sAim').value) : $('#sAim').value.trim(); $('#sAim').value = CFG.aiModel; delete CFG.aiModelOk; CFG.aiBase = $('#sAib').value.trim().replace(/\/$/, ''); CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
   $('#sAiTest').onclick = async () => { $('#sAiSave').click(); try { const r = await aiCall('Reply with exactly: Pustak AI is working ✓', { max: 30 }); toast(r.trim().slice(0, 80)); } catch (e) { toast('AI error: ' + e.message, { ms: 6000 }); } };
   $('#sHandle').onchange = e => { CFG.handle = e.target.value.trim(); saveCfg(); };
   $('#sExp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = `pustak-backup-${dayKey()}.json`; a.click(); };

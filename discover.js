@@ -20,11 +20,7 @@ async function aiWeb(prompt, max = 1600) {
   if (window.PUSTAK_DEMO) throw new Error('demo');
   if (!CFG.aiKey) throw new Error('Add a free Gemini key in Settings → AI for live picks');
   if (CFG.aiProvider !== 'gemini') return { text: await aiCall(prompt + '\n(Answer from your own knowledge and say if recent information may be missing.)', { max }), sources: [] };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(CFG.aiModel || 'gemini-2.5-flash')}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CFG.aiKey },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.7 } })
-  });
-  const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+  const j = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.7 } });
   const c = (j.candidates || [])[0] || {}; const text = ((c.content || {}).parts || []).map(p => p.text || '').join('');
   const sources = (((c.groundingMetadata || {}).groundingChunks) || []).map(g => g.web).filter(Boolean).slice(0, 6);
   return { text, sources };
