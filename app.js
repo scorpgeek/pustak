@@ -676,10 +676,11 @@ function renderSettings() {
     <label class="f">Skip forward</label><div class="opt">${[10, 15, 30, 45, 60].map(s => `<button class="chip ${CFG.skipF === s ? 'on' : ''}" data-sf="${s}">${s}s</button>`).join('')}</div></div>
   <h2>AI</h2><div class="card">
     <label class="f" style="margin-top:0">Provider</label>
-    <select id="sAip"><option value="gemini">Google Gemini (free tier available)</option><option value="openai">OpenAI-compatible (Groq, OpenRouter, OpenAI…)</option></select>
+    <select id="sAip"><option value="gemini">Google Gemini (free tier available, live Google Search)</option><option value="groq">Groq (free, fast, no card needed)</option><option value="openai">Other OpenAI-compatible (OpenRouter, OpenAI…)</option></select>
     <label class="f">API key <span class="muted">(stays on this device)</span></label><input id="sAik" type="password" value="${esc(CFG.aiKey)}" placeholder="Paste key">
-    <label class="f">Model <span class="muted">(Gemini: leave as gemini-2.5-flash, or pick one)</span></label><input id="sAim" list="sAimL" value="${esc(CFG.aiModel)}" placeholder="gemini-2.5-flash"><datalist id="sAimL"><option value="gemini-2.5-flash"><option value="gemini-2.5-flash-lite"><option value="gemini-3.5-flash"><option value="gemini-3.5-flash-lite"></datalist>
+    <label class="f">Model <span class="muted">(Gemini: leave as gemini-2.5-flash, or pick one)</span></label><input id="sAim" list="sAimL" value="${esc(CFG.aiModel)}" placeholder="gemini-2.5-flash"><datalist id="sAimL"></datalist>
     <div id="sBaseW"><label class="f">Base URL</label><input id="sAib" value="${esc(CFG.aiBase)}" placeholder="https://api.groq.com/openai/v1"></div>
+    <div id="sBackW"><label class="f">Backup: free Groq key <span class="muted">(optional; used automatically when Gemini runs out of credits or hits its limit. Get one free at console.groq.com/keys)</span></label><input id="sGrk" type="password" value="${esc(CFG.groqKey || '')}" placeholder="gsk_…"></div>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="sAiSave">Save</button><button class="btn" id="sAiTest">Test</button></div>
     <label class="f">New York Times Books API key <span class="muted">(optional, free at developer.nytimes.com; shows NYT bestseller lists in Discover)</span></label><input id="sNyt" type="password" value="${esc(CFG.nytKey || '')}" placeholder="Paste key">
     <p class="small muted">Get a free Gemini key at aistudio.google.com → "Get API key". Model names change over time; if one stops working, pick a current one from the provider's list.</p></div>
@@ -687,8 +688,14 @@ function renderSettings() {
   <h2>Backup</h2><div class="card"><div class="row" style="flex-wrap:wrap"><button class="btn" id="sExp">Export progress & notes</button><button class="btn" id="sImp">Import backup</button><button class="btn" id="sClr">Clear offline books</button></div>
   <p class="small muted">Progress, highlights, bookmarks and stats sync automatically through a hidden file in your Drive (app data).</p></div>
   <p class="small muted" style="text-align:center;margin-top:24px">Pustak v1 · ${LIB.books.length} books · app address: ${esc(origin)}</p>`;
-  $('#sAip').value = CFG.aiProvider; $('#sBaseW').classList.toggle('hide', CFG.aiProvider === 'gemini');
-  $('#sAip').onchange = e => { $('#sBaseW').classList.toggle('hide', e.target.value === 'gemini'); if (e.target.value === 'gemini' && !/gemini/.test($('#sAim').value)) $('#sAim').value = 'gemini-2.5-flash'; };
+  const MODELS = { gemini: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'], groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'], openai: [] };
+  const aiUI = (v, fresh) => {
+    $('#sBaseW').classList.toggle('hide', v !== 'openai'); $('#sBackW').classList.toggle('hide', v !== 'gemini');
+    $('#sAimL').innerHTML = MODELS[v].map(m => `<option value="${m}">`).join(''); $('#sAim').placeholder = MODELS[v][0] || 'model name';
+    if (fresh) { $('#sAim').value = MODELS[v][0] || ''; if (v === 'groq' && !$('#sAik').value && CFG.groqKey) $('#sAik').value = CFG.groqKey; }
+  };
+  $('#sAip').value = CFG.aiProvider; aiUI(CFG.aiProvider);
+  $('#sAip').onchange = e => aiUI(e.target.value, true);
   $('#sConn').onclick = async () => {
     const cid = $('#sCid').value.trim(); if (!cid) return toast('Paste your Client ID first');
     if (cid !== CFG.clientId) { CFG.clientId = cid; saveCfg(); tokenClient = null; }
@@ -703,7 +710,7 @@ function renderSettings() {
   $('#sLocal').onclick = pickLocal; $('#sImpB').onclick = addBooksSheet; $('#sImpK').onclick = pickClippings;
   $$('[data-sb]', el).forEach(b => b.onclick = () => { CFG.skipB = +b.dataset.sb; saveCfg(); renderSettings(); P.updSkip(); });
   $$('[data-sf]', el).forEach(b => b.onclick = () => { CFG.skipF = +b.dataset.sf; saveCfg(); renderSettings(); P.updSkip(); });
-  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAip').value === 'gemini' ? geminiModel($('#sAim').value) : $('#sAim').value.trim(); $('#sAim').value = CFG.aiModel; delete CFG.aiModelOk; CFG.aiBase = $('#sAib').value.trim().replace(/\/$/, ''); CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
+  $('#sAiSave').onclick = () => { CFG.aiProvider = $('#sAip').value; CFG.aiKey = $('#sAik').value.trim(); CFG.aiModel = $('#sAip').value === 'gemini' ? geminiModel($('#sAim').value) : $('#sAim').value.trim(); $('#sAim').value = CFG.aiModel; delete CFG.aiModelOk; CFG.aiBase = $('#sAip').value === 'groq' ? GROQ_BASE : $('#sAib').value.trim().replace(/\/$/, ''); CFG.groqKey = $('#sGrk').value.trim(); if (CFG.aiProvider === 'groq' && !CFG.aiModel) CFG.aiModel = GROQ_MODEL; CFG.nytKey = $('#sNyt').value.trim(); saveCfg(); toast('AI settings saved'); };
   $('#sAiTest').onclick = async () => { $('#sAiSave').click(); try { const r = await aiCall('Reply with exactly: Pustak AI is working ✓', { max: 30 }); toast(r.trim().slice(0, 80)); } catch (e) { toast('AI error: ' + e.message, { ms: 6000 }); } };
   $('#sHandle').onchange = e => { CFG.handle = e.target.value.trim(); saveCfg(); };
   $('#sExp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = `pustak-backup-${dayKey()}.json`; a.click(); };

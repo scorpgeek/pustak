@@ -27,20 +27,40 @@ async function gemini(body, model) {
 }
 window.gemini = gemini; window.geminiModel = geminiModel;
 async function aiCall(prompt, { system = '', max = 1200 } = {}) {
-  if (!CFG.aiKey) throw new Error('Add an AI API key in Settings → AI');
-  if (CFG.aiProvider === 'gemini') {
-    const j = await gemini({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6 } });
-    const t = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(p => p.text || '').join('');
-    if (!t) throw new Error('Empty reply' + (j.candidates && j.candidates[0] ? ' (' + j.candidates[0].finishReason + ')' : ''));
-    return t;
+  if (!CFG.aiKey && !CFG.groqKey) throw new Error('Add an AI API key in Settings → AI');
+  if (CFG.aiProvider === 'gemini' && CFG.aiKey) {
+    try {
+      const j = await gemini({ systemInstruction: system ? { parts: [{ text: system }] } : undefined, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.6 } });
+      const t = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(p => p.text || '').join('');
+      if (!t) throw new Error('Empty reply' + (j.candidates && j.candidates[0] ? ' (' + j.candidates[0].finishReason + ')' : ''));
+      return t;
+    } catch (e) { if (!CFG.groqKey) throw e; console.warn('Gemini failed, using the Groq backup', e); }
+    return chatCall(prompt, system, max, GROQ_BASE, CFG.groqKey, CFG.groqModel || GROQ_MODEL);
   }
-  const base = CFG.aiBase || 'https://api.openai.com/v1';
-  const r = await fetch(base + '/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + CFG.aiKey },
-    body: JSON.stringify({ model: CFG.aiModel, max_tokens: max, temperature: 0.6, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
-  });
-  const j = await r.json(); if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || r.status);
-  return j.choices[0].message.content;
+  if (CFG.aiProvider === 'groq') return chatCall(prompt, system, max, GROQ_BASE, CFG.aiKey || CFG.groqKey, CFG.aiModel || GROQ_MODEL);
+  if (!CFG.aiKey) return chatCall(prompt, system, max, GROQ_BASE, CFG.groqKey, CFG.groqModel || GROQ_MODEL);
+  return chatCall(prompt, system, max, CFG.aiBase || 'https://api.openai.com/v1', CFG.aiKey, CFG.aiModel);
+}
+// OpenAI-style chat (Groq, OpenRouter, OpenAI…)
+const GROQ_BASE = 'https://api.groq.com/openai/v1', GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_FALLBACKS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+async function chatCall(prompt, system, max, base, key, model) {
+  const models = base === GROQ_BASE ? [...new Set([model, ...GROQ_FALLBACKS])] : [model];
+  let last;
+  for (const m of models) {
+    const r = await fetch(base + '/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
+    });
+    const j = await r.json().catch(() => ({})); const msg = (j.error && (j.error.message || j.error)) || String(r.status);
+    if (r.ok) return (j.choices[0].message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    last = msg;
+    if ((r.status === 404 || r.status === 400) && /model/i.test(msg)) continue;
+    if (r.status === 401) throw new Error('The AI key was not accepted. Check it in Settings → AI');
+    if (r.status === 429) throw new Error('The free AI limit is used up for now. Try again in a little while');
+    throw new Error(msg);
+  }
+  throw new Error(last || 'No model worked');
 }
 const SYS = 'You are a thoughtful reading companion inside a personal ebook and audiobook app. Be concise, warm and concrete. Use short headings and bullet points. Never reveal plot or content beyond the text you are given unless explicitly asked.';
 

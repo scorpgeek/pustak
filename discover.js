@@ -18,9 +18,10 @@ const dseed = (s = '') => hash(today() + s);
 /* ---------- live web search (Gemini with Google Search grounding) ---------- */
 async function aiWeb(prompt, max = 1600) {
   if (window.PUSTAK_DEMO) throw new Error('demo');
-  if (!CFG.aiKey) throw new Error('Add a free Gemini key in Settings → AI for live picks');
-  if (CFG.aiProvider !== 'gemini') return { text: await aiCall(prompt + '\n(Answer from your own knowledge and say if recent information may be missing.)', { max }), sources: [] };
-  const j = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.7 } });
+  if (!CFG.aiKey && !CFG.groqKey) throw new Error('Add a free AI key in Settings → AI for live picks');
+  const fromKnowledge = async () => { const q = prompt + '\n(No web search is available: answer from your own knowledge, prefer books from the last two years you know about, and keep the JSON format.)'; return { text: CFG.aiProvider === 'gemini' && CFG.groqKey ? await chatCall(q, '', max, GROQ_BASE, CFG.groqKey, CFG.groqModel || GROQ_MODEL) : await aiCall(q, { max }), sources: [{ uri: 'https://console.groq.com', title: 'From AI knowledge, no live search: may miss very recent news' }] }; };
+  if (CFG.aiProvider !== 'gemini' || !CFG.aiKey) return fromKnowledge();
+  let j; try { j = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: max * 4, temperature: 0.7 } }); } catch (e) { if (CFG.groqKey) return fromKnowledge(); throw e; }
   const c = (j.candidates || [])[0] || {}; const text = ((c.content || {}).parts || []).map(p => p.text || '').join('');
   const sources = (((c.groundingMetadata || {}).groundingChunks) || []).map(g => g.web).filter(Boolean).slice(0, 6);
   return { text, sources };
@@ -87,7 +88,7 @@ async function wikiReception(title, author) {
   const body = m[2].replace(/\n=+[^\n]*=+\n/g, '\n').replace(/\s+/g, ' ').trim(); if (body.length < 60) return null;
   return { text: cleanDesc(body, 420), url: 'https://en.wikipedia.org/wiki/' + enc(pg.title.replace(/ /g, '_')) };
 }
-const viaAI = async (ai, aiFn, freeFn) => { if (!ai) return freeFn(); if (!CFG.aiKey) throw new Error('needs a key'); return aiFn(); };
+const viaAI = async (ai, aiFn, freeFn) => { if (!ai) return freeFn(); if (!CFG.aiKey && !CFG.groqKey) throw new Error('needs a key'); return aiFn(); };
 const AK = ai => ai ? ':ai' : '';
 const GENRE_INTRO = {
   'Literary fiction': 'Stories that care most about people: how they think, change and fail. Slower, deeper, and often the ones you remember for years.',
@@ -291,7 +292,7 @@ async function genreShelf(g) {
 async function loveCorner(ai) {
   if (window.PUSTAK_DEMO) return ai ? DEMO_D.love : DEMO_F.love;
   if (!ai) { const n = dseed('love'); const m = new Date().getMonth(); return { trivia: TRIVIA[n % TRIVIA.length], fact: FACTS[dseed('fact') % FACTS.length], challenge: CHALLENGES[m % CHALLENGES.length] }; }
-  if (!CFG.aiKey) throw new Error('needs a key');
+  if (!CFG.aiKey && !CFG.groqKey) throw new Error('needs a key');
   return cached('disc:love:' + today() + ':ai', 30, async () => parseJSON(await aiCall(`Seed ${dseed('love')}. Create a daily "love books more" corner. Return ONLY JSON {"trivia":{"q":"a fun literary trivia question","options":["4 options"],"answer":0,"explain":"1 sentence"},"fact":"one surprising, true fact about a famous book, author or the history of reading","challenge":"one playful reading challenge for this month (${today().slice(0, 7)})"}`, { system: 'Return valid JSON only. Facts must be accurate.', max: 600 })));
 }
 
@@ -309,7 +310,7 @@ function bindDisc(root) {
 function aiNeeded(what) { return vibeCard('', `<div class="small">🤖 ${what} needs a free Gemini key. <button class="btn sm" onclick="go('settings')">Add key</button></div>`); }
 function aiHead(t) { return `<div class="small" style="margin:14px 0 6px;color:var(--ac2);font-weight:600">🤖 ${t} <span class="muted" style="font-weight:400">· AI</span></div>`; }
 function aiSlot(id) { return `<div id="${id}"></div>`; }
-function aiFill(id, title, p, draw) { const el = $('#' + id); if (!el) return; if (!CFG.aiKey && !window.PUSTAK_DEMO) { if (p) p.catch(() => { }); el.innerHTML = aiHead(title) + aiNeeded(title); return; } el.innerHTML = aiHead(title) + vibeCard('', '<span class="spin"></span>'); p.then(x => fill(id, aiHead(title) + draw(x))).catch(e => fill(id, aiHead(title) + vibeCard('', `<div class="small">⚠ ${esc(e.message)}</div>`))); }
+function aiFill(id, title, p, draw) { const el = $('#' + id); if (!el) return; if (!CFG.aiKey && !CFG.groqKey && !window.PUSTAK_DEMO) { if (p) p.catch(() => { }); el.innerHTML = aiHead(title) + aiNeeded(title); return; } el.innerHTML = aiHead(title) + vibeCard('', '<span class="spin"></span>'); p.then(x => fill(id, aiHead(title) + draw(x))).catch(e => fill(id, aiHead(title) + vibeCard('', `<div class="small">⚠ ${esc(e.message)}</div>`))); }
 function failCard(title, e) { return (title ? `<h3 style="margin-top:24px">${title}</h3>` : '') + vibeCard('', `<div class="small">⚠ ${esc(e && e.message || 'Could not load right now')}. <a href="#" onclick="event.preventDefault();renderDiscover()">Try again</a></div>`); }
 function coverBox(b, w) { return `<div class="cover" style="width:${w}px;flex:none" data-ct="${esc(b.title)}" data-ca="${esc(b.author || '')}">${b.cover ? `<img src="${esc(b.cover)}" alt="" onerror="this.remove()" style="position:absolute;inset:0;z-index:1">` : ''}${botdCover(b)}</div>`; }
 function said(rc) { return rc ? `<div class="said"><div class="small muted">🧐 What critics said</div><div style="font-size:13.5px;line-height:1.5;margin-top:4px">${esc(rc.text)}</div><a class="small" href="${esc(rc.url)}" target="_blank" rel="noopener">Read the full reception on Wikipedia ↗</a></div>` : ''; }
@@ -376,7 +377,7 @@ async function renderDiscover() {
   awards(false).then(a => fill('dAward', `<h3 style="margin-top:24px">🏆 Award shelf</h3>` + awardHTML(a, 'award'))).catch(e => fill('dAward', failCard('🏆 Award shelf', e)));
   aiFill('dAwardAI', 'More prizes: JCB, Crossword & others', awards(true), a => awardHTML(a, 'awardai'));
   loveCorner(false).then(l => drawLove(l, 'dLove')).catch(e => fill('dLove', failCard('💛 Love books more', e)));
-  if (!CFG.aiKey && !window.PUSTAK_DEMO) aiFill('dLoveAI', 'Bonus trivia', null, null); else loveCorner(true).then(l => drawLove(l, 'dLoveAI')).catch(e => fill('dLoveAI', aiHead('Bonus trivia') + vibeCard('', '⚠ ' + esc(e.message))));
+  if (!CFG.aiKey && !CFG.groqKey && !window.PUSTAK_DEMO) aiFill('dLoveAI', 'Bonus trivia', null, null); else loveCorner(true).then(l => drawLove(l, 'dLoveAI')).catch(e => fill('dLoveAI', aiHead('Bonus trivia') + vibeCard('', '⚠ ' + esc(e.message))));
 }
 function botdCover(b) { const h = hash(b.title) % 360; return `<div class="gen" style="background:linear-gradient(150deg,hsl(${h} 55% 38%),hsl(${(h + 50) % 360} 60% 20%))"><div class="t" style="font-size:12px">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div>`; }
 function drawLove(l, id) {

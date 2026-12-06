@@ -163,6 +163,16 @@ Without a key, each 🤖 section shows an "Add key" button and the free sections
 
 **↻ Fresh picks** refreshes everything. Optional: add a free **New York Times Books API key** (developer.nytimes.com → create an app → enable the Books API) in Settings → AI to see the NYT bestseller lists. Settings now sits behind the ⚙ button in the top bar.
 
+## Free AI without Google billing (Groq)
+
+If Gemini says your credits have run out, or you don't want to set up Google billing, use **Groq**. It's free, very fast and needs no card:
+1. Go to https://console.groq.com, sign in with Google, then open **API Keys → Create API Key**. Copy the key (starts with `gsk_`).
+2. In Pustak: ⚙ Settings → AI → Provider **Groq**, paste the key, leave the model as `llama-3.3-70b-versatile`, then Save and Test.
+
+**Or keep Gemini and add Groq as a backup:** leave Provider on Gemini and paste the Groq key in **Backup: free Groq key**. Pustak uses Gemini first and switches to Groq by itself when Gemini fails.
+
+With Groq, the live-news sections in Discover answer from the AI's own knowledge instead of a live Google search, and say so under each one.
+
 ## 🏆 Challenges
 
 Every day, week and month you get 3 fresh challenges: 2 that track themselves and 1 you tick off yourself. Open them from the card on **Home** or **Stats**, or from Discover.
