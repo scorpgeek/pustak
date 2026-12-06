@@ -46,13 +46,19 @@ const GROQ_BASE = 'https://api.groq.com/openai/v1', GROQ_MODEL = 'llama-3.3-70b-
 const GROQ_FALLBACKS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
 async function chatCall(prompt, system, max, base, key, model) {
   const models = base === GROQ_BASE ? [...new Set([model, ...GROQ_FALLBACKS])] : [model];
-  let last;
-  for (const m of models) {
+  let last, strict = /JSON/.test(system);
+  for (let k = 0; k < models.length; k++) {
+    const m = models[k];
     const r = await fetch(base + '/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, ...(/JSON/.test(system) && !/compound/.test(m) ? { response_format: { type: 'json_object' } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
+      body: JSON.stringify({ model: m, max_tokens: Math.max(max, 256), temperature: 0.6, ...(strict && !/compound/.test(m) ? { response_format: { type: 'json_object' } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] })
     });
     const j = await r.json().catch(() => ({})); const msg = (j.error && (j.error.message || j.error)) || String(r.status);
+    // strict JSON mode refused the model's own almost-JSON: use that text (Pustak repairs it), or ask again without strict mode
+    if (!r.ok && /validate JSON|json_validate_failed|failed_generation/i.test(msg)) {
+      const fg = j.error && j.error.failed_generation; if (fg && String(fg).trim()) return String(fg);
+      strict = false; k--; continue;
+    }
     if (r.ok) {
       const ch = (j.choices || [])[0] || {}; const txt = ((ch.message || {}).content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       if (txt && ch.finish_reason !== 'length') return txt;
